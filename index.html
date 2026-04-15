@@ -1,0 +1,1140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Brain Scanner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=DM+Sans:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #080b0f;
+    --surface: #0e1318;
+    --border: rgba(0,255,180,0.12);
+    --accent: #00ffb4;
+    --accent-dim: rgba(0,255,180,0.15);
+    --accent-glow: rgba(0,255,180,0.4);
+    --red: #ff4560;
+    --red-dim: rgba(255,69,96,0.15);
+    --text: rgba(255,255,255,0.88);
+    --text-dim: rgba(255,255,255,0.4);
+    --mono: 'Space Mono', monospace;
+    --sans: 'DM Sans', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  ::-webkit-scrollbar { display: none; }
+
+  body {
+    background: var(--bg);
+    font-family: var(--sans);
+    min-height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.03) 2px,
+      rgba(0,0,0,0.03) 4px
+    );
+    pointer-events: none; z-index: 100;
+  }
+
+  /* ── Rotate prompt for portrait mobile ── */
+  #rotate-prompt {
+    display: none;
+    position: fixed; inset: 0;
+    background: var(--bg);
+    z-index: 9999;
+    flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 20px;
+    text-align: center;
+    padding: 32px;
+  }
+  #rotate-prompt .rotate-icon {
+    font-size: 56px;
+    animation: rotateHint 2s ease-in-out infinite;
+  }
+  @keyframes rotateHint {
+    0%,100% { transform: rotate(0deg); }
+    50% { transform: rotate(90deg); }
+  }
+  #rotate-prompt .rotate-title {
+    font-family: var(--mono);
+    font-size: 16px;
+    color: var(--accent);
+    letter-spacing: 2px;
+  }
+  #rotate-prompt .rotate-sub {
+    font-size: 14px;
+    color: var(--text-dim);
+    line-height: 1.6;
+    max-width: 280px;
+  }
+
+  @media (orientation: portrait) and (max-width: 768px) {
+    #rotate-prompt { display: flex !important; }
+    #app { display: none !important; }
+  }
+  @media (orientation: landscape), (min-width: 769px) {
+    #rotate-prompt { display: none !important; }
+    #app { display: flex !important; }
+  }
+
+  #app {
+    width: 100%; max-width: 560px;
+    height: 100vh; max-height: 680px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    position: relative;
+    box-shadow: 0 0 60px rgba(0,255,180,0.06), 0 32px 80px rgba(0,0,0,0.8);
+  }
+
+  /* Mobile landscape optimisation */
+  @media (orientation: landscape) and (max-height: 500px) {
+    #app {
+      max-width: 100%;
+      max-height: 100vh;
+      border-radius: 0;
+      border: none;
+    }
+    .intro-title { font-size: 20px !important; }
+    .brain-glyph { font-size: 32px !important; }
+    .intro-sub { font-size: 13px !important; max-width: 320px !important; }
+    .spec-grid { max-width: 400px !important; }
+    .screen { padding: 16px 20px !important; gap: 12px !important; }
+    .scan-body { padding: 12px 20px !important; gap: 14px !important; }
+    .scenario-text { font-size: 16px !important; }
+    .option-card { padding: 10px 14px !important; font-size: 13px !important; }
+    .result-body { padding: 16px 18px !important; gap: 14px !important; }
+    .popup-title { font-size: 18px !important; }
+    #popup-box { padding: 18px 16px !important; }
+  }
+
+  /* Corner decorations */
+  #app::before, #app::after {
+    content: '';
+    position: absolute;
+    width: 20px; height: 20px;
+    border-color: var(--accent);
+    border-style: solid;
+    opacity: 0.4;
+    z-index: 10;
+  }
+  #app::before { top: 12px; left: 12px; border-width: 1px 0 0 1px; }
+  #app::after  { bottom: 12px; right: 12px; border-width: 0 1px 1px 0; }
+
+  /* ── Top bar ── */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 10px; }
+  .scanner-icon {
+    width: 28px; height: 28px;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+    box-shadow: 0 0 10px var(--accent-glow);
+  }
+  .topbar-title { font-family: var(--mono); font-size: 13px; color: var(--accent); letter-spacing: 1px; }
+  .topbar-status { font-family: var(--mono); font-size: 10px; color: var(--text-dim); letter-spacing: 1px; }
+  .status-dot {
+    display: inline-block; width: 6px; height: 6px;
+    border-radius: 50%; background: var(--accent);
+    margin-right: 6px;
+    animation: blink 2s infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+  /* ── Screens ── */
+  .screen { display: none; flex-direction: column; align-items: center; justify-content: center; flex: 1; padding: 24px 28px; text-align: center; gap: 16px; overflow-y: auto; }
+  .screen.active { display: flex; }
+  #scan-screen { display: none; flex-direction: column; flex: 1; }
+  #scan-screen.active { display: flex; }
+  #result-screen { display: none; flex-direction: column; flex: 1; overflow-y: auto; }
+  #result-screen.active { display: flex; }
+  #breakdown-screen { display: none; flex-direction: column; flex: 1; overflow-y: auto; }
+  #breakdown-screen.active { display: flex; }
+
+  /* ── Intro ── */
+  .brain-glyph {
+    font-size: 40px;
+    filter: drop-shadow(0 0 20px var(--accent-glow));
+    animation: float 3s ease-in-out infinite;
+    flex-shrink: 0;
+  }
+  @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-6px)} }
+
+  .intro-title {
+    font-family: var(--mono);
+    font-size: 22px; font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 2px;
+    text-shadow: 0 0 30px var(--accent-glow);
+  }
+  .intro-sub {
+    font-size: 14.5px; color: var(--text-dim);
+    line-height: 1.65; max-width: 280px;
+  }
+  .intro-sub em { color: var(--text); font-style: normal; }
+
+  .intro-detail {
+    font-size: 13px; color: rgba(255,255,255,0.6);
+    line-height: 1.6; max-width: 300px;
+  }
+
+  .spec-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 8px; width: 100%; max-width: 320px;
+  }
+  .spec-item {
+    background: rgba(0,255,180,0.04);
+    border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 12px;
+    text-align: left;
+  }
+  .spec-key { font-family: var(--mono); font-size: 9px; color: var(--accent); letter-spacing: 1px; margin-bottom: 4px; }
+  .spec-val { font-size: 13px; color: var(--text); font-weight: 600; }
+
+  .btn-scan {
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 13px; letter-spacing: 2px;
+    padding: 12px 36px; border-radius: 8px;
+    flex-shrink: 0;
+    cursor: pointer;
+    box-shadow: 0 0 20px var(--accent-glow), inset 0 0 20px rgba(0,255,180,0.03);
+    transition: all 0.2s;
+    position: relative; overflow: hidden;
+  }
+  .btn-scan::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(0,255,180,0.08), transparent);
+    transform: translateX(-100%);
+    transition: transform 0.4s;
+  }
+  .btn-scan:hover { background: rgba(0,255,180,0.06); box-shadow: 0 0 30px var(--accent-glow); }
+  .btn-scan:hover::before { transform: translateX(100%); }
+
+  /* ── Scan screen ── */
+  .scan-progress {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .progress-track {
+    flex: 1; height: 2px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 2px; overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%; background: var(--accent);
+    border-radius: 2px;
+    box-shadow: 0 0 8px var(--accent-glow);
+    transition: width 0.4s ease;
+  }
+  .progress-label { font-family: var(--mono); font-size: 10px; color: var(--accent); letter-spacing: 1px; white-space: nowrap; }
+
+  .scan-body {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 28px 24px; gap: 28px;
+    position: relative;
+  }
+
+  .scenario-tag { font-family: var(--mono); font-size: 10px; color: var(--accent); letter-spacing: 2px; opacity: 0.7; }
+
+  .scenario-context {
+    font-size: 11px; color: var(--text-dim);
+    font-family: var(--mono); letter-spacing: 0.5px;
+    opacity: 0.5; margin-top: -8px;
+  }
+
+  .scenario-text {
+    font-size: 20px; font-weight: 800;
+    color: var(--text);
+    line-height: 1.4; text-align: center;
+    max-width: 380px;
+    animation: fadeUp 0.4s ease;
+  }
+  @keyframes fadeUp { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:translateY(0)} }
+
+  .options-grid {
+    display: flex; flex-direction: column;
+    gap: 10px; width: 100%;
+    animation: fadeUp 0.4s ease 0.1s both;
+  }
+  .option-card {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 12px; padding: 14px 18px;
+    color: var(--text); font-size: 14px; line-height: 1.5;
+    cursor: pointer; text-align: left;
+    transition: all 0.2s;
+    position: relative; overflow: hidden;
+  }
+  .option-card::before {
+    content: '';
+    position: absolute; left: 0; top: 0; bottom: 0;
+    width: 3px; background: transparent;
+    transition: background 0.2s;
+  }
+  .option-card:hover { background: rgba(255,255,255,0.07); border-color: rgba(255,255,255,0.2); transform: translateX(3px); }
+  .option-card:hover::before { background: var(--accent); }
+  .option-card.selected-fixed { background: var(--red-dim); border-color: var(--red); transform: none; }
+  .option-card.selected-fixed::before { background: var(--red); }
+  .option-card.selected-mixed { background: rgba(245,166,35,0.1); border-color: #f5a623; transform: none; }
+  .option-card.selected-mixed::before { background: #f5a623; }
+  .option-card.selected-growth { background: var(--accent-dim); border-color: var(--accent); transform: none; }
+  .option-card.selected-growth::before { background: var(--accent); }
+  .option-card:disabled, .option-card.disabled { pointer-events: none; opacity: 0.4; }
+
+  .timer-wrap { display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-bottom: 4px; }
+  .timer-svg { transform: rotate(-90deg); }
+  .timer-track { fill: none; stroke: rgba(255,255,255,0.08); stroke-width: 3; }
+  .timer-arc { fill: none; stroke-width: 3; stroke-linecap: round; stroke: var(--accent); transition: stroke 0.3s; }
+  .timer-arc.amber { stroke: #f5a623; }
+  .timer-arc.red { stroke: var(--red); filter: drop-shadow(0 0 4px var(--red)); }
+  .timer-num { font-family: var(--mono); font-size: 15px; font-weight: 700; fill: var(--accent); transition: fill 0.3s; dominant-baseline: middle; text-anchor: middle; }
+  .timer-num.amber { fill: #f5a623; }
+  .timer-num.red { fill: var(--red); }
+  .gut-nudge { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); background: rgba(8,11,15,0.92); border: 1px solid var(--red); border-radius: 12px; padding: 14px 24px; font-family: var(--mono); font-size: 13px; color: var(--red); letter-spacing: 1px; font-weight: 700; z-index: 10; opacity: 0; pointer-events: none; transition: opacity 0.2s; white-space: nowrap; }
+  .gut-nudge.visible { opacity: 1; animation: flashGut 0.3s ease; }
+  @keyframes flashGut { 0%{transform:translate(-50%,-50%) scale(0.95)} 60%{transform:translate(-50%,-50%) scale(1.02)} 100%{transform:translate(-50%,-50%) scale(1)} }
+  .breakdown-tag.vhesitate { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.35); }
+  .breakdown-item.vhesitate { border-left-color: rgba(255,255,255,0.15); }
+
+  /* ── Finish button ── */
+  .btn-finish {
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 12px; letter-spacing: 1.5px;
+    padding: 12px 32px; border-radius: 8px;
+    cursor: pointer;
+    box-shadow: 0 0 16px rgba(0,255,180,0.15);
+    transition: all 0.2s;
+  }
+  .btn-finish:hover { background: rgba(0,255,180,0.06); box-shadow: 0 0 24px rgba(0,255,180,0.3); transform: translateY(-1px); }
+
+  .btn-restart {
+    background: transparent;
+    border: 1px solid rgba(255,255,255,0.2);
+    color: var(--text-dim);
+    font-family: var(--mono);
+    font-size: 11px; letter-spacing: 1px;
+    padding: 10px 24px; border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .btn-restart:hover { border-color: var(--accent); color: var(--accent); }
+
+  .result-buttons {
+    display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;
+    padding: 8px 0 16px;
+  }
+
+  /* ── Popup overlay ── */
+  #popup-overlay {
+    position: absolute; inset: 0;
+    background: rgba(8,11,15,0.92);
+    backdrop-filter: blur(6px);
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.3s ease;
+    z-index: 50;
+    border-radius: 16px;
+  }
+  #popup-overlay.visible { opacity: 1; pointer-events: all; }
+
+  #popup-box {
+    background: #0e1a20;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px 22px;
+    width: 100%; max-width: 420px;
+    max-height: 90%;
+    overflow-y: auto;
+    box-shadow: 0 0 60px rgba(0,255,180,0.08);
+    transform: translateY(12px);
+    transition: transform 0.3s ease;
+    scrollbar-width: none;
+  }
+  #popup-overlay.visible #popup-box { transform: translateY(0); }
+
+  .popup-tag {
+    font-family: var(--mono); font-size: 9px;
+    color: var(--accent); letter-spacing: 2px;
+    margin-bottom: 10px;
+  }
+  .popup-title {
+    font-size: 22px; font-weight: 900;
+    color: var(--text); line-height: 1.3;
+    margin-bottom: 16px;
+  }
+  .popup-divider {
+    height: 1px; background: var(--border);
+    margin-bottom: 16px;
+  }
+  .popup-section-label {
+    font-family: var(--mono); font-size: 9px;
+    color: var(--accent); letter-spacing: 1.5px;
+    margin-bottom: 8px; opacity: 0.7;
+  }
+  .popup-body {
+    font-size: 14px; color: rgba(255,255,255,0.65);
+    line-height: 1.7; margin: 0;
+  }
+  .popup-body em { color: var(--text); font-style: normal; font-weight: 600; }
+  .popup-takeaway {
+    margin-top: 20px;
+    background: rgba(0,255,180,0.06);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 8px; padding: 14px 16px;
+    font-size: 14px; font-weight: 700;
+    color: var(--accent); line-height: 1.5;
+  }
+  .btn-close-popup {
+    display: block; width: 100%;
+    margin-top: 18px;
+    background: rgba(0,255,180,0.08);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: var(--mono); font-size: 12px;
+    letter-spacing: 1px; padding: 12px;
+    border-radius: 8px; cursor: pointer;
+    transition: all 0.2s;
+  }
+  .btn-close-popup:hover { background: rgba(0,255,180,0.14); }
+
+  /* Scanning animation overlay */
+  .scan-line {
+    position: absolute; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .scan-line.scanning {
+    animation: scanDown 0.6s ease forwards;
+  }
+  @keyframes scanDown {
+    0% { top: 0; opacity: 0.8; }
+    100% { top: 100%; opacity: 0; }
+  }
+
+  /* ── Result screen ── */
+  .result-body {
+    flex: 1; display: flex; flex-direction: column;
+    padding: 24px 22px; gap: 20px;
+    overflow-y: auto;
+  }
+
+  .result-header { text-align: center; }
+  .result-title { font-family: var(--mono); font-size: 11px; color: var(--accent); letter-spacing: 2px; margin-bottom: 10px; }
+  .result-pattern {
+    font-size: 22px; font-weight: 900;
+    color: var(--text); line-height: 1.3;
+  }
+  .result-pattern span { color: var(--accent); }
+
+  .spectrum-bar {
+    position: relative;
+    height: 8px; border-radius: 4px;
+    background: rgba(255,255,255,0.08);
+    overflow: hidden;
+    margin: 4px 0;
+  }
+  .spectrum-fill {
+    height: 100%; border-radius: 4px;
+    background: linear-gradient(90deg, var(--red), var(--accent));
+    transition: width 1s ease 0.3s;
+  }
+  .spectrum-labels {
+    display: flex; justify-content: space-between;
+    font-family: var(--mono); font-size: 9px;
+    color: var(--text-dim); letter-spacing: 1px;
+    margin-top: 4px;
+  }
+
+  .result-summary {
+    background: rgba(0,255,180,0.04);
+    border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px 18px;
+  }
+  .result-summary p { font-size: 14px; color: var(--text-dim); line-height: 1.65; }
+  .result-summary p em { color: var(--text); font-style: normal; font-weight: 600; }
+
+  .result-note {
+    font-size: 13px; color: rgba(255,255,255,0.55); line-height: 1.6;
+    text-align: center; padding: 0 8px;
+    font-style: italic;
+  }
+
+  .breakdown-title { font-family: var(--mono); font-size: 10px; color: var(--accent); letter-spacing: 1px; margin-bottom: 6px; }
+  .breakdown-legend {
+    display: flex; flex-wrap: wrap; gap: 12px;
+    margin-bottom: 12px;
+    padding: 8px 12px;
+    background: rgba(255,255,255,0.03);
+    border-radius: 8px;
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-dim); }
+  .legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .breakdown-list { display: flex; flex-direction: column; gap: 8px; }
+  .breakdown-item {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 10px 14px;
+    background: rgba(255,255,255,0.03);
+    border-radius: 8px;
+    border-left: 2px solid transparent;
+    font-size: 12px; color: var(--text-dim); line-height: 1.5;
+  }
+  .breakdown-item.v1 { border-left-color: var(--red); }
+  .breakdown-item.v2 { border-left-color: var(--accent); }
+  .breakdown-item.vmix { border-left-color: #f5a623; }
+  .breakdown-tag {
+    font-family: var(--mono); font-size: 9px;
+    padding: 2px 6px; border-radius: 4px;
+    white-space: nowrap; flex-shrink: 0; margin-top: 1px;
+  }
+  .breakdown-tag.v1 { background: var(--red-dim); color: var(--red); }
+  .breakdown-tag.v2 { background: var(--accent-dim); color: var(--accent); }
+  .breakdown-tag.vmix { background: rgba(245,166,35,0.15); color: #f5a623; }
+
+  .result-close {
+    font-size: 13px; color: var(--text-dim);
+    line-height: 1.6; text-align: center;
+    padding: 0 8px;
+  }
+  .result-close em { color: var(--accent); font-style: normal; font-weight: 700; }
+
+  /* Loading scan */
+  #loading-screen { display: none; flex-direction: column; align-items: center; justify-content: center; flex: 1; gap: 24px; }
+  #loading-screen.active { display: flex; }
+  .scan-rings {
+    position: relative; width: 80px; height: 80px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .ring {
+    position: absolute; border-radius: 50%;
+    border: 1px solid var(--accent);
+    animation: ripple 2s ease-out infinite;
+  }
+  .ring:nth-child(1) { width: 80px; height: 80px; animation-delay: 0s; }
+  .ring:nth-child(2) { width: 56px; height: 56px; animation-delay: 0.4s; }
+  .ring:nth-child(3) { width: 32px; height: 32px; animation-delay: 0.8s; }
+  @keyframes ripple { 0%{opacity:0.8;transform:scale(0.8)} 100%{opacity:0;transform:scale(1.2)} }
+  .scan-rings-inner { font-size: 24px; z-index: 1; }
+  .loading-text { font-family: var(--mono); font-size: 12px; color: var(--accent); letter-spacing: 2px; animation: blink 1s infinite; }
+  .loading-sub { font-size: 12px; color: var(--text-dim); }
+</style>
+</head>
+<body>
+
+<!-- Rotate prompt for portrait mobile -->
+<div id="rotate-prompt">
+  <div class="rotate-icon">📱</div>
+  <div class="rotate-title">ROTATE YOUR DEVICE</div>
+  <p class="rotate-sub">The Brain Scanner works best in landscape mode. Please turn your phone sideways to continue.</p>
+</div>
+
+<div id="app">
+
+  <!-- Top bar -->
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="scanner-icon">🧠</div>
+      <div class="topbar-title">BRAIN SCANNER</div>
+    </div>
+    <div class="topbar-status"><span class="status-dot"></span>SYSTEM READY</div>
+  </div>
+
+  <!-- INTRO -->
+  <div id="screen-intro" class="screen active">
+    <div class="brain-glyph">🧠</div>
+    <div>
+      <div class="intro-title">BRAIN SCANNER</div>
+    </div>
+    <p class="intro-sub">
+      Ten real-life scenarios. Ten moments where things get hard.<br><br>
+      <em>Don't overthink it.</em> Pick the response that feels most like you — not the one that sounds best. There are no right answers.
+    </p>
+    <p class="intro-detail">
+      This isn't a test. It's a mirror. It measures your <em style="color:var(--accent);font-style:normal">default mindset</em> — the voice in your head that shows up before you've had time to think.
+    </p>
+    <div class="spec-grid">
+      <div class="spec-item">
+        <div class="spec-key">SCENARIOS</div>
+        <div class="spec-val">10 situations</div>
+      </div>
+      <div class="spec-item">
+        <div class="spec-key">DURATION</div>
+        <div class="spec-val">~3 minutes</div>
+      </div>
+      <div class="spec-item">
+        <div class="spec-key">RIGHT ANSWERS</div>
+        <div class="spec-val">None</div>
+      </div>
+      <div class="spec-item">
+        <div class="spec-key">WHAT IT MEASURES</div>
+        <div class="spec-val">Your default mindset</div>
+      </div>
+    </div>
+    <button class="btn-scan" onclick="startScan()">INITIALISE SCAN</button>
+  </div>
+
+  <!-- SCAN -->
+  <div id="scan-screen">
+    <div class="scan-progress">
+      <div class="progress-track">
+        <div class="progress-fill" id="progress-fill" style="width:0%"></div>
+      </div>
+      <div class="progress-label" id="progress-label">01 / 10</div>
+    </div>
+    <div class="scan-body" id="scan-body">
+      <div class="timer-wrap">
+        <svg class="timer-svg" width="52" height="52" viewBox="0 0 52 52">
+          <circle class="timer-track" cx="26" cy="26" r="22"/>
+          <circle class="timer-arc" id="timer-arc" cx="26" cy="26" r="22"
+            stroke-dasharray="138.2" stroke-dashoffset="0"/>
+          <text class="timer-num" id="timer-num" x="26" y="26" transform="rotate(90,26,26)">10</text>
+        </svg>
+      </div>
+      <div class="scenario-tag" id="scenario-tag">SCENARIO 01</div>
+      <div class="scenario-context" id="scenario-context"></div>
+      <div class="scenario-text" id="scenario-text"></div>
+      <div class="options-grid" id="options-grid"></div>
+      <div class="scan-line" id="scan-line"></div>
+      <div class="gut-nudge" id="gut-nudge">↓ go with your gut</div>
+    </div>
+  </div>
+
+  <!-- LOADING -->
+  <div id="loading-screen">
+    <div class="scan-rings">
+      <div class="ring"></div>
+      <div class="ring"></div>
+      <div class="ring"></div>
+      <div class="scan-rings-inner">🧠</div>
+    </div>
+    <div class="loading-text">ANALYSING RESPONSES</div>
+    <div class="loading-sub" id="loading-sub">Processing pattern recognition...</div>
+  </div>
+
+  <!-- RESULT -->
+  <div id="result-screen">
+    <div class="result-body">
+      <div class="result-header">
+        <div class="result-title">SCAN COMPLETE — YOUR RESULTS</div>
+        <div class="result-pattern" id="result-pattern"></div>
+      </div>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <span style="font-family:'Space Mono',monospace;font-size:9px;color:var(--red);letter-spacing:1px">VERSION 1.0</span>
+          <span style="font-family:'Space Mono',monospace;font-size:9px;color:var(--accent);letter-spacing:1px">VERSION 2.0</span>
+        </div>
+        <div class="spectrum-bar">
+          <div class="spectrum-fill" id="spectrum-fill" style="width:0%"></div>
+        </div>
+        <div class="spectrum-labels">
+          <span>Fixed mindset</span>
+          <span>Growth mindset</span>
+        </div>
+      </div>
+
+      <div class="result-summary">
+        <p id="result-summary-text"></p>
+      </div>
+
+      <div class="result-note">
+        Remember: this measures your <em style="color:var(--accent);font-style:normal">default mindset</em>, not your limit. Default mindsets can be changed with practice.
+      </div>
+
+      <div class="result-close" id="result-close"></div>
+      <div class="result-buttons">
+        <button class="btn-finish" onclick="showBreakdown()">See your breakdown →</button>
+        <button class="btn-restart" onclick="restartScan()">↻ SCAN AGAIN</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BREAKDOWN -->
+  <div id="breakdown-screen">
+    <div class="result-body">
+      <div class="result-header">
+        <div class="result-title">YOUR RESPONSE BREAKDOWN</div>
+        <div style="font-size:13px;color:var(--text-dim);line-height:1.6;margin-top:6px">Each row shows the scenario and what you chose. The colour tells you what type of response it was.</div>
+      </div>
+
+      <div class="breakdown-legend">
+        <span class="legend-item"><span class="legend-dot" style="background:var(--red)"></span> Fixed mindset</span>
+        <span class="legend-item"><span class="legend-dot" style="background:#f5a623"></span> In-between</span>
+        <span class="legend-item"><span class="legend-dot" style="background:var(--accent)"></span> Growth mindset</span>
+        <span class="legend-item"><span class="legend-dot" style="background:rgba(255,255,255,0.25)"></span> No response</span>
+      </div>
+
+      <div class="breakdown-list" id="breakdown-list"></div>
+
+      <div class="result-buttons">
+        <button class="btn-finish" onclick="showPopup()">What does this mean? →</button>
+        <button class="btn-restart" style="opacity:0.6" onclick="showEl('result-screen')">← Back to results</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- POPUP OVERLAY -->
+  <div id="popup-overlay">
+    <div id="popup-box">
+      <div class="popup-tag">SCAN INTERPRETATION</div>
+      <div class="popup-title" id="popup-title"></div>
+      <div class="popup-divider"></div>
+      <div class="popup-section-label">YOUR BRAIN RIGHT NOW</div>
+      <p class="popup-body" id="popup-brain"></p>
+      <div class="popup-section-label" style="margin-top:16px">WHAT THIS MEANS FOR YOU</div>
+      <p class="popup-body" id="popup-meaning"></p>
+      <div class="popup-section-label" style="margin-top:16px">WHAT TO DO NEXT</div>
+      <p class="popup-body" id="popup-next"></p>
+      <div class="popup-takeaway" id="popup-takeaway"></div>
+      <div style="display:flex;gap:10px;margin-top:18px">
+        <button class="btn-close-popup" onclick="closePopup()">Got it ✓</button>
+        <button class="btn-restart" style="flex:1;margin-top:0" onclick="closePopup();restartScan()">↻ Try again</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const TOTAL = 10;
+
+const SCENARIOS = [
+  {
+    tag: "SCENARIO 01 — FAILURE",
+    context: "This tests how you respond to poor results",
+    text: "You get a bad mark back. It's worse than you expected.",
+    options: [
+      { text: "I probably just wasn't good enough for this one.", isFixed: true, trigger: "failure" },
+      { text: "I'll just work harder next time and it'll be fine.", isFixed: "mixed", trigger: "failure" },
+      { text: "That's frustrating. What did I actually miss?", isFixed: false, trigger: "failure" },
+    ]
+  },
+  {
+    tag: "SCENARIO 02 — COMPARISON",
+    context: "This tests how you respond to other people's success",
+    text: "You watch someone ace something you've been struggling with. They make it look effortless.",
+    options: [
+      { text: "Some people are just naturally better at this.", isFixed: true, trigger: "comparison" },
+      { text: "Good for them. I just need to keep believing in myself.", isFixed: "mixed", trigger: "comparison" },
+      { text: "I wonder what they're doing differently that I could try.", isFixed: false, trigger: "comparison" },
+    ]
+  },
+  {
+    tag: "SCENARIO 03 — FEEDBACK",
+    context: "This tests how you handle criticism",
+    text: "A teacher tells you your work needs a lot of improvement.",
+    options: [
+      { text: "I feel embarrassed. Maybe this just isn't my thing.", isFixed: true, trigger: "feedback" },
+      { text: "That's discouraging but I'll try to stay positive.", isFixed: "mixed", trigger: "feedback" },
+      { text: "Hard to hear — but now I know exactly what to work on.", isFixed: false, trigger: "feedback" },
+    ]
+  },
+  {
+    tag: "SCENARIO 04 — CHALLENGE",
+    context: "This tests how you respond to unfamiliar situations",
+    text: "You're asked to try something you've never done before — in front of other people.",
+    options: [
+      { text: "I'd rather not. What if I look stupid?", isFixed: true, trigger: "challenge" },
+      { text: "I'll do it, but I really hope I don't mess it up.", isFixed: "mixed", trigger: "challenge" },
+      { text: "Nervous, but that's normal. I'll give it a go.", isFixed: false, trigger: "challenge" },
+    ]
+  },
+  {
+    tag: "SCENARIO 05 — SETBACK",
+    context: "This tests how you interpret wasted effort",
+    text: "Something you worked really hard on doesn't go the way you planned.",
+    options: [
+      { text: "I put in the effort. If it still didn't work, maybe I'm just not cut out for it.", isFixed: true, trigger: "setback" },
+      { text: "I just need to try harder and put in more hours.", isFixed: "mixed", trigger: "setback" },
+      { text: "That stings. But working hard and working smart aren't the same thing.", isFixed: false, trigger: "setback" },
+    ]
+  },
+  {
+    tag: "SCENARIO 06 — IDENTITY",
+    context: "This tests how others' labels affect you",
+    text: "Someone tells you that you're \"just not a creative person.\"",
+    options: [
+      { text: "Honestly... they might be right.", isFixed: true, trigger: "identity" },
+      { text: "I don't think that's true, but it still gets to me.", isFixed: "mixed", trigger: "identity" },
+      { text: "That's their opinion. Creativity is something you build.", isFixed: false, trigger: "identity" },
+    ]
+  },
+  {
+    tag: "SCENARIO 07 — HELP",
+    context: "This tests whether you see asking for help as weakness",
+    text: "You're stuck on something and a friend offers to explain it to you.",
+    options: [
+      { text: "I'd rather figure it out alone. Needing help means I'm behind.", isFixed: true, trigger: "help" },
+      { text: "I'll listen, but I feel a bit embarrassed that I need it.", isFixed: "mixed", trigger: "help" },
+      { text: "Great — I'll learn faster with someone to walk me through it.", isFixed: false, trigger: "help" },
+    ]
+  },
+  {
+    tag: "SCENARIO 08 — EFFORT",
+    context: "This tests how you interpret the need for effort",
+    text: "You've been practising something for weeks, and you're still not great at it.",
+    options: [
+      { text: "If I had real talent, it wouldn't take this long.", isFixed: true, trigger: "effort" },
+      { text: "I'll keep going. I'm sure it'll click eventually.", isFixed: "mixed", trigger: "effort" },
+      { text: "Slow progress is still progress. What could I adjust?", isFixed: false, trigger: "effort" },
+    ]
+  },
+  {
+    tag: "SCENARIO 09 — MISTAKES",
+    context: "This tests how you process errors in public",
+    text: "You make a noticeable mistake in front of the whole class.",
+    options: [
+      { text: "I want to disappear. Everyone saw that.", isFixed: true, trigger: "mistakes" },
+      { text: "It's fine, everyone makes mistakes. I'll move on.", isFixed: "mixed", trigger: "mistakes" },
+      { text: "Embarrassing — but I'll remember this one. It's actually useful.", isFixed: false, trigger: "mistakes" },
+    ]
+  },
+  {
+    tag: "SCENARIO 10 — SUCCESS",
+    context: "This tests how you explain your own achievements",
+    text: "You do really well on something unexpectedly.",
+    options: [
+      { text: "I just got lucky this time.", isFixed: true, trigger: "success" },
+      { text: "See — I knew I could do it if I believed in myself.", isFixed: "mixed", trigger: "success" },
+      { text: "What did I actually do differently this time? I want to repeat it.", isFixed: false, trigger: "success" },
+    ]
+  },
+];
+
+const LOADING_MESSAGES = [
+  "Mapping response patterns...",
+  "Calibrating mindset signals...",
+  "Cross-referencing scenarios...",
+  "Analysing hesitation patterns...",
+  "Generating your profile..."
+];
+
+const CIRCUMFERENCE = 2 * Math.PI * 22;
+const MAIN_TIME = 10;
+const BONUS_TIME = 3;
+
+let current = 0;
+let responses = [];
+let timers = [];
+let timerInterval = null;
+let timeLeft = MAIN_TIME;
+let inBonus = false;
+let answered = false;
+
+function addTimer(fn, delay) { timers.push(setTimeout(fn, delay)); }
+function clearAllTimers() {
+  timers.forEach(clearTimeout); timers = [];
+  if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+}
+
+function showEl(id) {
+  document.querySelectorAll('.screen, #scan-screen, #loading-screen, #result-screen, #breakdown-screen').forEach(el => {
+    el.classList.remove('active'); el.style.display = '';
+  });
+  const el = document.getElementById(id);
+  el.classList.add('active');
+  el.style.display = 'flex';
+}
+
+function startScan() {
+  current = 0; responses = [];
+  showEl('scan-screen');
+  renderScenario();
+}
+
+function restartScan() {
+  clearAllTimers();
+  document.getElementById('spectrum-fill').style.width = '0%';
+  showEl('screen-intro');
+}
+
+// ── Timer ──
+function setTimerDisplay(t, max) {
+  const arc = document.getElementById('timer-arc');
+  const num = document.getElementById('timer-num');
+  const pct = t / max;
+  const offset = CIRCUMFERENCE * (1 - pct);
+  arc.style.strokeDashoffset = offset;
+  num.textContent = Math.ceil(t);
+
+  const cls = t <= 3 ? 'red' : t <= 5 ? 'amber' : '';
+  arc.className = 'timer-arc' + (cls ? ' ' + cls : '');
+  num.className = 'timer-num' + (cls ? ' ' + cls : '');
+}
+
+function startTimer() {
+  inBonus = false; answered = false;
+  timeLeft = MAIN_TIME;
+  setTimerDisplay(MAIN_TIME, MAIN_TIME);
+  const gutNudge = document.getElementById('gut-nudge');
+  gutNudge.classList.remove('visible');
+
+  timerInterval = setInterval(() => {
+    if (answered) return;
+    timeLeft -= 0.1;
+
+    if (!inBonus) {
+      setTimerDisplay(Math.max(timeLeft, 0), MAIN_TIME);
+      if (timeLeft <= 0) {
+        inBonus = true;
+        timeLeft = BONUS_TIME;
+        gutNudge.classList.add('visible');
+        setTimerDisplay(BONUS_TIME, BONUS_TIME);
+        const arc = document.getElementById('timer-arc');
+        arc.className = 'timer-arc red';
+      }
+    } else {
+      setTimerDisplay(Math.max(timeLeft, 0), BONUS_TIME);
+      if (timeLeft <= 0) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+        gutNudge.classList.remove('visible');
+        handleTimeout();
+      }
+    }
+  }, 100);
+}
+
+function stopTimer() {
+  answered = true;
+  if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+  document.getElementById('gut-nudge').classList.remove('visible');
+}
+
+function handleTimeout() {
+  const sc = SCENARIOS[current];
+  responses.push({
+    isFixed: 'hesitate',
+    trigger: sc.tag.split('—')[1].trim().toLowerCase(),
+    chosenText: 'No response — ran out of time.',
+    hesitated: true
+  });
+  advanceScenario();
+}
+
+// ── Render ──
+function renderScenario() {
+  const sc = SCENARIOS[current];
+  const pct = (current / TOTAL) * 100;
+  document.getElementById('progress-fill').style.width = pct + '%';
+  document.getElementById('progress-label').textContent = String(current+1).padStart(2,'0') + ' / ' + String(TOTAL).padStart(2,'0');
+  document.getElementById('scenario-tag').textContent = sc.tag;
+  document.getElementById('scenario-context').textContent = sc.context;
+
+  const textEl = document.getElementById('scenario-text');
+  textEl.style.animation = 'none'; textEl.offsetHeight; textEl.style.animation = '';
+  textEl.textContent = sc.text;
+
+  const grid = document.getElementById('options-grid');
+  grid.innerHTML = '';
+  grid.style.animation = 'none'; grid.offsetHeight; grid.style.animation = '';
+
+  sc.options.forEach((opt, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'option-card';
+    btn.textContent = opt.text;
+    btn.onclick = () => handleChoice(i);
+    grid.appendChild(btn);
+  });
+
+  addTimer(() => startTimer(), 600);
+}
+
+function handleChoice(optIdx) {
+  if (answered) return;
+  stopTimer();
+  const sc = SCENARIOS[current];
+  const chosen = sc.options[optIdx];
+  responses.push({ isFixed: chosen.isFixed, trigger: chosen.trigger, chosenText: chosen.text });
+
+  const cards = document.querySelectorAll('.option-card');
+  cards.forEach((c, i) => {
+    c.classList.add('disabled');
+    if (i === optIdx) {
+      c.classList.add(chosen.isFixed === true ? 'selected-fixed' : chosen.isFixed === 'mixed' ? 'selected-mixed' : 'selected-growth');
+    }
+  });
+
+  const line = document.getElementById('scan-line');
+  line.classList.remove('scanning'); line.offsetHeight; line.classList.add('scanning');
+
+  addTimer(() => advanceScenario(), 700);
+}
+
+function advanceScenario() {
+  current++;
+  if (current < SCENARIOS.length) renderScenario();
+  else showLoading();
+}
+
+function showLoading() {
+  clearAllTimers();
+  showEl('loading-screen');
+  let i = 0;
+  const sub = document.getElementById('loading-sub');
+  const interval = setInterval(() => {
+    sub.textContent = LOADING_MESSAGES[i % LOADING_MESSAGES.length]; i++;
+  }, 700);
+  setTimeout(() => { clearInterval(interval); showResult(); }, 3500);
+}
+
+function showResult() {
+  showEl('result-screen');
+  const growthCount  = responses.filter(r => r.isFixed === false).length;
+  const fixedCount   = responses.filter(r => r.isFixed === true).length;
+  const mixedCount   = responses.filter(r => r.isFixed === 'mixed').length;
+  const hesitateCount= responses.filter(r => r.isFixed === 'hesitate').length;
+  const score = growthCount + (mixedCount * 0.5);
+  const pct = (score / TOTAL) * 100;
+
+  let pattern, summary, close;
+  if (score >= 7.5) {
+    pattern = 'Mostly <span>Version 2.0</span>';
+    summary = `Your default leans <em>growth</em>. When things go wrong, your instinct is to ask questions rather than draw conclusions about yourself. That's not easy — most people don't do it naturally. The work now is making sure it holds under real pressure.`;
+    close = `The Brain Scanner measured your <em>default mindset</em> — not your best self, your automatic self. That's the one that matters most when things get hard.`;
+  } else if (score <= 2.5) {
+    pattern = 'Mostly <span style="color:var(--red)">Version 1.0</span>';
+    summary = `Your default leans <em>fixed</em>. When things go wrong, your instinct is to draw conclusions about who you are rather than what you could do differently. That's incredibly common — and completely changeable. Noticing it is step one.`;
+    close = `The Brain Scanner measured your <em>default mindset</em> — not your ceiling. Version 2.0 is available to everyone. It just takes practice.`;
+  } else if (mixedCount >= 5) {
+    pattern = 'In <span>transition</span>';
+    summary = `You're <em>between versions</em>. You know the fixed mindset thoughts aren't helpful — but they still show up. That's not failure, that's where most people actually live. The gap between knowing better and doing better is where all the real growth happens.`;
+    close = `The Brain Scanner measured your <em>default mindset</em> — the voice that shows up before you've had time to think. You're already questioning it. That's the start.`;
+  } else {
+    pattern = 'A <span>mixed</span> signal';
+    summary = `Your responses were a mix — <em>growth in some situations, fixed in others</em>. That's the most honest result. Most people operate this way. The question isn't whether you have a growth mindset. It's which situations trigger Version 1.0 — and whether you notice when it happens.`;
+    close = `The Brain Scanner measured your <em>default mindset</em> — the voice that shows up before you've had time to think. Now you know where to pay attention.`;
+  }
+
+  if (hesitateCount > 0) {
+    close += ` <em>You hesitated on ${hesitateCount} scenario${hesitateCount > 1 ? 's' : ''}. That's worth noticing too — hesitation often means your brain was conflicted.</em>`;
+  }
+
+  document.getElementById('result-pattern').innerHTML = pattern;
+  document.getElementById('result-summary-text').innerHTML = summary;
+  document.getElementById('result-close').innerHTML = close;
+
+  popupData = buildPopupData(score, fixedCount, growthCount, mixedCount, hesitateCount);
+
+  setTimeout(() => { document.getElementById('spectrum-fill').style.width = pct + '%'; }, 100);
+
+  const TRIGGER_LABELS = {
+    failure: 'FAILURE', comparison: 'COMPARISON', feedback: 'FEEDBACK',
+    challenge: 'CHALLENGE', setback: 'SETBACK', identity: 'IDENTITY',
+    help: 'HELP', effort: 'EFFORT', mistakes: 'MISTAKES', success: 'SUCCESS',
+  };
+
+  const list = document.getElementById('breakdown-list');
+  list.innerHTML = '';
+  responses.forEach((r, idx) => {
+    const type = r.isFixed === true ? 'v1' : r.isFixed === 'mixed' ? 'vmix' : r.isFixed === 'hesitate' ? 'vhesitate' : 'v2';
+    const item = document.createElement('div');
+    item.className = 'breakdown-item ' + type;
+    const tag = document.createElement('span');
+    tag.className = 'breakdown-tag ' + type;
+    tag.textContent = TRIGGER_LABELS[r.trigger] || r.trigger.toUpperCase();
+    const text = document.createElement('span');
+    text.textContent = r.isFixed === 'hesitate' ? 'You ran out of time on this one.' : r.chosenText;
+    item.appendChild(tag); item.appendChild(text);
+    list.appendChild(item);
+    setTimeout(() => { item.style.animation = 'fadeUp 0.3s ease both'; }, idx * 80);
+  });
+}
+
+// ── Popup ──
+let popupData = {};
+
+function buildPopupData(score, fixedCount, growthCount, mixedCount, hesitateCount) {
+  let next;
+  if (score >= 7.5) {
+    next = "Pay attention to the scenarios where you didn't choose growth. Those are your edges — the situations where pressure might pull you back to Version 1.0. <em>Practise noticing</em> the Version 1.0 voice in those specific moments, and choosing a different response.";
+    return {
+      title: "Your default is Version 2.0.",
+      brain: "When your brain hits a hard moment — a bad mark, a rejection, a challenge — its first instinct is to <em>ask a question</em>. Not \"am I good enough?\" but \"what can I learn?\" That's a growth mindset default. It means your brain treats difficulty as information, not verdict.",
+      meaning: "This is a real advantage — but it's not permanent. Growth mindset defaults can slip under enough pressure. The situations where you hesitated or chose the middle option are worth paying attention to. Those are the edges of your comfort zone.",
+      next: next,
+      takeaway: "Your default is strong. The next level is holding it when things get genuinely hard — not just uncomfortable."
+    };
+  } else if (score <= 2.5) {
+    next = "Start small. Pick <em>one</em> trigger from your breakdown — the one that felt most familiar — and practise catching that thought when it appears in real life. You don't have to change it yet. Just notice it. That's the first step.";
+    return {
+      title: "Your default is Version 1.0.",
+      brain: "When your brain hits a hard moment, its first instinct is to make it <em>about you</em>. \"I'm not good enough.\" \"Some people are just built differently.\" \"Maybe this isn't my thing.\" That's a fixed mindset default — it treats difficulty as evidence about who you are, rather than something you can change.",
+      meaning: "This is incredibly common — and it's <em>not</em> a personality flaw. Fixed mindset defaults usually develop as a protection. If you decide you're not capable before you try, you can't be disappointed. The problem is it also stops you from growing. The good news: defaults can be rewired. That's literally what this lesson is about.",
+      next: next,
+      takeaway: "Noticing the Version 1.0 voice is step one. You can't upgrade what you can't see."
+    };
+  } else if (mixedCount >= 5) {
+    next = "The middle responses often sound wise — \"stay positive\", \"try harder\" — but they're passive. Next time you catch yourself in one of these moments, ask: <em>\"What specifically would I do differently?\"</em> That's the shift from transition to growth.";
+    return {
+      title: "Your brain is in transition.",
+      brain: "You know the fixed mindset thoughts aren't quite right — but they still show up. So you landed in the middle: not fully fixed, not fully growth. That's actually the most common and most honest place to be. Your brain is <em>questioning its defaults</em>, which is already different from just running on them.",
+      meaning: "The middle options you chose — things like \"I'll just try harder\" or \"I'll stay positive\" — sound like growth mindset but are actually still passive. Real growth mindset isn't about effort or optimism. It's about <em>curiosity and strategy</em>. There's a difference between trying harder and trying differently.",
+      next: next,
+      takeaway: "You're already between versions. The upgrade happens when positivity becomes a plan."
+    };
+  } else {
+    next = "Look at your breakdown. Find the triggers where you went Version 1.0. Those are your <em>watch zones</em>. In the next week, see if you can catch yourself in one of those moments in real life — and pause before reacting.";
+    return {
+      title: "Your brain sends a mixed signal.",
+      brain: "In some situations your instinct is to ask questions and stay curious — that's Version 2.0. In others, your brain jumps straight to conclusions about who you are — that's Version 1.0. Both voices live in your head. The difference between people who grow and people who stay stuck isn't <em>which</em> voice shows up. It's <em>which one they listen to</em>.",
+      meaning: "Look at your breakdown. The triggers where you went Version 1.0 — those are the situations your brain finds hardest. Failure? Feedback? Comparison? That pattern is useful information. Growth mindset isn't a general trait — it's situational. You can be strong in one area and still run Version 1.0 in another.",
+      next: next,
+      takeaway: "You don't need a full upgrade. You need to know which situations to watch for."
+    };
+  }
+}
+
+function showBreakdown() {
+  showEl('breakdown-screen');
+}
+
+function showPopup() {
+  const data = popupData;
+  document.getElementById('popup-title').innerHTML = data.title;
+  document.getElementById('popup-brain').innerHTML = data.brain;
+  document.getElementById('popup-meaning').innerHTML = data.meaning;
+  document.getElementById('popup-next').innerHTML = data.next;
+  document.getElementById('popup-takeaway').textContent = data.takeaway;
+  document.getElementById('popup-overlay').classList.add('visible');
+}
+
+function closePopup() {
+  document.getElementById('popup-overlay').classList.remove('visible');
+}
+
+document.addEventListener('DOMContentLoaded', () => {});
+</script>
+</body>
+</html>
